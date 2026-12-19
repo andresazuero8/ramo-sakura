@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Moonlit Sakura — diamondart.dev</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #e1e1e6;
+      font-family: Consolas, "JetBrains Mono", "Courier New", "DejaVu Sans Mono", Menlo, monospace;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #stage-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      background: #000000;
+    }
+
+    canvas#ascii-canvas {
+      display: block;
+      background: #000000;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    /* Controles discretos en español */
+    #controls {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      gap: 8px;
+      z-index: 20;
+      opacity: 0.45;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #controls:hover,
+    #controls:focus-within {
+      opacity: 1;
+    }
+
+    body.ui-hidden #controls {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px);
+    }
+
+    .ctrl-btn {
+      background: rgba(18, 12, 16, 0.78);
+      color: rgb(225, 225, 230);
+      border: 1px solid rgba(255, 206, 196, 0.28);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-family: inherit;
+      font-size: 12px;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(74, 28, 36, 0.85);
+      border-color: rgba(255, 206, 196, 0.6);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.95);
+    }
+
+    #ui-hint {
+      position: fixed;
+      bottom: 12px;
+      right: 14px;
+      font-size: 10px;
+      color: rgba(128, 112, 120, 0.7);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    body.ui-hidden #ui-hint {
+      opacity: 1;
+    }
+
+    @media (max-width: 520px) {
+      #controls {
+        top: 10px;
+        right: 10px;
+        opacity: 0.68;
+      }
+      .ctrl-btn {
+        padding: 6px 10px;
+        font-size: 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-wrap">
+    <canvas id="ascii-canvas" aria-label="Ramo de sakura iluminado por la luna en arte ASCII"></canvas>
+  </div>
+
+  <div id="controls" aria-label="Controles de animación">
+    <button id="btn-play" class="ctrl-btn" type="button" title="Pausar o reanudar (Espacio)">Pausar</button>
+    <button id="btn-restart" class="ctrl-btn" type="button" title="Reiniciar animación (R)">Reiniciar</button>
+    <button id="btn-hide" class="ctrl-btn" type="button" title="Ocultar interfaz (H)">Ocultar UI</button>
+  </div>
+  <div id="ui-hint">Presiona H o haz doble toque para mostrar controles</div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // =========================================================================
+      // 1. CONSTANTES EXACTAS DE moonlit_sakura.py
+      // =========================================================================
+      const INTRO_SECONDS = 4.0;
+      const LOOP_SECONDS = 11.0;
+      const TAU = Math.PI * 2;
+      const SEED = 23;
+
+      const FRAME_WIDTH = 413.0;
+      const FRAME_HEIGHT = 734.0;
+
+      const KNOT = [265.0, 516.0];
+      const BOUQUET_CENTER = [205.0, 335.0];
+      const FLOWER_RADIUS = 30.0;
+      const BACK_DIM = 0.42;
+      const STAMENS = 20;
+      const NOTCH_DEPTH = 0.15;
+      const VEIN_DEPTH = 0.50;
+
+      const MOON_CENTER = [140.0, 262.0];
+      const MOON_RADIUS = 92.0;
+      const MOON_LIGHT = 0.39;
+      const MOON_HALO = 0.15;
+      const MOON_RISE = 16.0;
+
+      const MOON_TIMES = [0.0, 1.5];
+      const LOWER_STEM_TIMES = [0.1, 1.1];
+      const BRANCH_TIMES = [0.8, 2.1];
+      const WRAP_TIMES = [1.2, 2.5];
+      const LEAF_TIMES = [2.0, 2.8];
+      const BLOOM_TIMES = [1.4, 2.7, 1.2];
+      const BOW_TIMES = [2.5, 3.3];
+      const TAIL_TIMES = [2.8, 3.7];
+      const PETAL_TIMES = [1.4, 2.4];
+      const SPARKLE_TIMES = [1.9, 3.6];
+
+      const SWAY = 5.5;
+      const FLOWER_BOB = 1.1;
+      const FLOWER_TURN = 3.0;
+      const RIBBON_SWAY = 5.0;
+      const LIGHT_BREATH = 0.28;
+      const GUST_TIMES = [0.0, 0.13, 0.32, 0.62];
+      const GUST_LEAN = 10.0;
+      const GUST_FLUTTER = 0.16;
+
+      const STORM_PETALS = 64;
+      const STORM_START = [-0.13, 0.34];
+      const STORM_SECONDS = [2.4, 4.2];
+      const SPARKLES = 64;
+      const AIR_SPARKLES = 26;
+      const DUST_COUNT = 240;
+      const PETAL_COUNT = 5;
+
+      const BRIGHTNESS = 1.38;
+      const DARKEST_LETTER = 0.035;
+      const USERNAME = "diamondart.dev";
+
+      // Paleta de colores idéntica
+      const COL = {
+        PETAL_DEEP: [148, 88, 100],
+        PETAL_BODY: [218, 160, 164],
+        PETAL_PALE: [250, 208, 202],
+        PETAL_SHADE: [142, 108, 122],
+        PETAL_VEIN: [150, 74, 92],
+        RIM_WARM: [255, 214, 190],
+        RIM_PALE: [255, 228, 225],
+        CENTER_DARK: [74, 28, 36],
+        CENTER_LIGHT: [98, 42, 50],
+        ANTHER_LIGHT: [176, 96, 84],
+        BRANCH_DARK: [62, 39, 35],
+        BRANCH_LIGHT: [112, 78, 72],
+        LEAF_DARK: [74, 66, 56],
+        LEAF_LIGHT: [156, 108, 88],
+        WRAP_SHADE: [158, 139, 147],
+        WRAP_PALE: [243, 229, 245],
+        WRAP_SHINE: [255, 246, 248],
+        RIBBON_DARK: [46, 35, 74],
+        RIBBON_BODY: [75, 59, 110],
+        RIBBON_LIGHT: [110, 90, 158],
+        RIBBON_SHINE: [196, 168, 238],
+        MOON_PALE: [255, 212, 198],
+        MOON_SEA: [158, 104, 124],
+        HALO_COLOR: [226, 150, 160],
+        GROW_COLOR: [255, 206, 196],
+        SPARKLE_COLOR: [255, 238, 234],
+        DUST_COLORS: [
+          [255, 209, 220],
+          [255, 240, 245],
+          [255, 206, 160]
+        ],
+        HUD_COLOR: [225, 225, 230],
+        HUD_DIM: [128, 112, 120]
+      };
+
+      // 26 flores sakura (x, y, size, tilt_x, tilt_y, cup, layer)
+      const FLOWERS = [
+        [222, 285, 0.92, 0.10, -0.60, 0.34, -1],
+        [138, 290, 0.84, -0.30, -0.10, 0.34, -1],
+        [204, 328, 0.88, 0.10, 0.10, 0.34, -1],
+        [262, 338, 0.92, 0.30, 0.35, 0.36, -1],
+        [292, 380, 0.82, 0.70, 0.30, 0.46, -1],
+        [150, 384, 0.86, -0.10, 0.60, 0.40, -1],
+        [200, 252, 0.94, 0.15, -0.55, 0.34, 0],
+        [120, 318, 0.96, -0.55, 0.10, 0.34, 0],
+        [302, 330, 0.86, 0.35, -0.45, 0.38, 0],
+        [198, 291, 0.92, 0.10, -0.25, 0.30, 0],
+        [141, 352, 0.92, -0.25, 0.45, 0.32, 0],
+        [158, 243, 0.98, -0.12, -0.50, 0.34, 0],
+        [119, 271, 1.00, -0.60, -0.30, 0.32, 0],
+        [322, 322, 0.74, 1.05, -0.35, 0.60, 0],
+        [237, 257, 1.00, 0.30, -0.45, 0.28, 0],
+        [310, 357, 0.86, 0.70, 0.15, 0.36, 0],
+        [108, 369, 0.94, -0.65, 0.15, 0.40, 0],
+        [274, 299, 1.00, 0.50, -0.20, 0.30, 0],
+        [272, 383, 0.94, 0.25, 0.65, 0.36, 0],
+        [170, 350, 0.98, -0.10, 0.20, 0.26, 0],
+        [163, 305, 1.00, -0.25, -0.12, 0.24, 0],
+        [235, 314, 1.04, 0.12, 0.00, 0.22, 0],
+        [222, 357, 1.00, 0.08, 0.28, 0.24, 0],
+        [89, 411, 0.90, -1.00, 0.25, 0.50, 1],
+        [180, 414, 0.96, 0.15, 0.80, 0.40, 1],
+        [127, 412, 0.96, -0.30, 0.40, 0.30, 1]
+      ];
+
+      // 9 hojas
+      const LEAVES = [
+        [[104, 300], [84, 290], [54, 291], 5.4],
+        [[104, 298], [86, 282], [67, 285], 4.4],
+        [[106, 300], [84, 304], [76, 331], 5.0],
+        [[160, 285], [150, 268], [133, 264], 5.0],
+        [[258, 290], [268, 272], [262, 250], 5.4],
+        [[178, 275], [166, 268], [160, 255], 4.0],
+        [[292, 318], [302, 304], [318, 301], 4.2],
+        [[206, 396], [196, 380], [203, 360], 6.0],
+        [[250, 400], [246, 372], [256, 340], 6.0]
+      ];
+
+      // 5 tallos inferiores
+      const LOWER_STEMS = [
+        [[262, 515], [279, 590], [281, 679], 2.6],
+        [[264, 515], [286, 566], [312, 629], 2.2],
+        [[267, 515], [282, 560], [300, 611], 1.9],
+        [[261, 515], [272, 565], [290, 640], 1.8],
+        [[268, 515], [276, 540], [292, 588], 1.6]
+      ];
+
+      // Papel envolvente + WRAP_CREASES exactos
+      const WRAP_FRONT = {
+        neck: [[255, 517], [275, 517]],
+        ctrl: [[203, 500], [300, 478]],
+        rim: [[135, 438], [176, 436], [222, 402], [268, 407], [312, 391]],
+        body: 0.23
+      };
+      const WRAP_BACK = {
+        neck: [[256, 517], [274, 517]],
+        ctrl: [[208, 490], [301, 474]],
+        rim: [[141, 434], [186, 404], [236, 392], [284, 378], [311, 392]],
+        body: 0.15
+      };
+      const WRAP_SKIRT = {
+        neck: [[257, 515], [274, 515]],
+        ctrl: [[258, 535], [284, 535]],
+        rim: [[262, 566], [272, 580], [281, 573], [290, 584], [297, 572]],
+        body: 0.20
+      };
+      const WRAP_CREASES = [
+        [0.86, 1.10, 0.12, 0.45],
+        [0.66, -1.30, 0.36, 0.62],
+        [0.60, 1.40, 0.52, 0.80],
+        [0.80, -0.90, 0.62, 0.94],
+        [0.72, 1.60, 0.24, 0.46]
+      ];
+
+      // Lazo y 3 cintas con punta bifurcada
+      const BOW_LOOPS = [
+        { pts: [[0, 0], [14, -11], [34, -11], [50, -3], [43, 7], [22, 5], [0, 2]], width: 7.0, offset: 0.35 },
+        { pts: [[0, 0], [-14, -8], [-32, 3], [-43, 19], [-33, 25], [-16, 13], [0, 3]], width: 6.6, offset: 1.2 }
+      ];
+      const BOW_TAILS = [
+        { pts: [[0, 2], [-12, 18], [-30, 34], [-27, 58], [-37, 84]], width: 5.4, offset: 0.4 },
+        { pts: [[0, 3], [-5, 26], [3, 52], [-4, 78], [2, 103]], width: 5.0, offset: 2.0 },
+        { pts: [[2, 2], [20, 14], [42, 24], [45, 46], [59, 78]], width: 5.2, offset: 3.4 }
+      ];
+
+      // Trayectorias de pétalos cayendo
+      const PETAL_PATHS = [
+        { pts: [[436, 190], [386, 300], [384, 440], [322, 560], [236, 668], [170, 790]], loops: 2, size: 27.0, light: 1.0, spins: [2, 1, 3], start: 0.335, hidden: 0.0 },
+        { pts: [[92, 408], [64, 470], [46, 560], [34, 630], [2, 700], [-40, 760]], loops: 2, size: 21.0, light: 0.62, spins: [1, 2, 2], start: 0.28, hidden: 0.12 },
+        { pts: [[318, 322], [352, 319], [372, 380], [366, 470], [396, 560], [440, 640]], loops: 1, size: 20.0, light: 0.85, spins: [1, 1, 1], start: 0.16, hidden: 0.25 }
+      ];
+
+      // Materiales y palabras ASCII exactas
+      const NONE_M = 0, PETAL_M = 1, POLLEN_M = 2, BRANCH_M = 3, LEAF_M = 4, WRAP_M = 5, RIBBON_M = 6, MOON_M = 7, SPARK_M = 8;
+      const WORDS = {
+        [PETAL_M]: "sakurapetalbloompink",
+        [POLLEN_M]: "*.:o",
+        [BRANCH_M]: "branchstem",
+        [LEAF_M]: "leaf",
+        [RIBBON_M]: "ribbonbowtie",
+        [MOON_M]: "moonlight",
+        [SPARK_M]: "*+\u00b7"
+      };
+      const WRAP_STROKES = "\\|/";
+
+      // =========================================================================
+      // 2. UTILIDADES MATEMÁTICAS Y PRNG DETERMINISTA
+      // =========================================================================
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const smoothstep = (lo, hi, v) => {
+        const t = clamp((v - lo) / (hi - lo), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const progress = (times, sec) => clamp((sec - times[0]) / (times[1] - times[0]), 0, 1);
+      const mixRGB = (a, b, t) => [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+      const rgba = (c, a = 1) =>
+        `rgba(${Math.round(clamp(c[0], 0, 255))},${Math.round(clamp(c[1], 0, 255))},${Math.round(clamp(c[2], 0, 255))},${clamp(a, 0, 1).toFixed(3)})`;
+      const sunLevel = (x, y) => {
+        const dx = x - BOUQUET_CENTER[0];
+        const dy = y - BOUQUET_CENTER[1];
+        return clamp(0.56 - 0.0016 * dx - 0.0046 * dy, 0.12, 1.0);
+      };
+
+      function catmullRom(pts, t) {
+        const n = pts.length;
+        const p = clamp(t, 0, 1) * (n - 1);
+        const i = Math.min(Math.floor(p), n - 2);
+        const f = p - i;
+        const f2 = f * f;
+        const f3 = f2 * f;
+
+        const get = (idx) => {
+          if (idx < 0) return [2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]];
+          if (idx >= n) return [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]];
+          return pts[idx];
+        };
+        const a = get(i - 1), b = get(i), c = get(i + 1), d = get(i + 2);
+        return [
+          0.5 * (2 * b[0] + (c[0] - a[0]) * f + (2 * a[0] - 5 * b[0] + 4 * c[0] - d[0]) * f2 + (3 * b[0] - a[0] - 3 * c[0] + d[0]) * f3),
+          0.5 * (2 * b[1] + (c[1] - a[1]) * f + (2 * a[1] - 5 * b[1] + 4 * c[1] - d[1]) * f2 + (3 * b[1] - a[1] - 3 * c[1] + d[1]) * f3)
+        ];
+      }
+
+      function bezier2(p0, p1, p2, t) {
+        const m = 1 - t;
+        return [
+          m * m * p0[0] + 2 * m * t * p1[0] + t * t * p2[0],
+          m * m * p0[1] + 2 * m * t * p1[1] + t * t * p2[1]
+        ];
+      }
+
+      // =========================================================================
+      // 3. DATOS DETERMINISTAS DE LA ESCENA
+      // =========================================================================
+      const rng = mulberry32(SEED * 997 + 13);
+
+      const farList = FLOWERS.map((s) => Math.hypot(s[0] - KNOT[0], s[1] - KNOT[1]));
+      const farMin = Math.min(...farList);
+      const farSpan = Math.max(...farList) - farMin || 1;
+      const bloomStart = farList.map((f) => BLOOM_TIMES[0] + (BLOOM_TIMES[1] - BLOOM_TIMES[0]) * (f - farMin) / farSpan);
+
+      const flowerMeta = FLOWERS.map(() => ({
+        spin: rng() * TAU,
+        petalOffsets: Array.from({ length: 5 }, () => (rng() - 0.5) * 0.1),
+        petalScales: Array.from({ length: 5 }, () => 0.95 + rng() * 0.09),
+        stamens: Array.from({ length: STAMENS }, (_, k) => ({
+          angle: TAU * (k + (rng() - 0.5) * 0.7) / STAMENS,
+          reach: 0.18 + rng() * 0.22
+        }))
+      }));
+
+      // Textura lunar detallada (mares lunares)
+      const moonCanvas = document.createElement("canvas");
+      const moonTexSize = 260;
+      moonCanvas.width = moonTexSize;
+      moonCanvas.height = moonTexSize;
+      (function buildMoonTexture() {
+        const mctx = moonCanvas.getContext("2d");
+        const img = mctx.createImageData(moonTexSize, moonTexSize);
+        const data = img.data;
+        const layers = [];
+        for (const [freq, weight] of [[1.6, 1.0], [3.1, 0.6], [6.3, 0.34], [12.7, 0.20], [25.0, 0.10]]) {
+          for (let j = 0; j < 3; j++) {
+            layers.push([freq, weight / 3, rng() * TAU, rng() * TAU, rng() * TAU]);
+          }
+        }
+        const half = moonTexSize / 2;
+        for (let py = 0; py < moonTexSize; py++) {
+          for (let px = 0; px < moonTexSize; px++) {
+            const x = (px + 0.5 - half) / (half - 4);
+            const y = (py + 0.5 - half) / (half - 4);
+            const r = Math.hypot(x, y);
+            const idx = (py * moonTexSize + px) * 4;
+            if (r > 1.02) {
+              data[idx + 3] = 0;
+              continue;
+            }
+            const depth = Math.sqrt(Math.max(0, 1 - r * r));
+            const u = x / (0.55 + 0.45 * depth);
+            const v = y / (0.55 + 0.45 * depth);
+            let sea = 0;
+            for (const [freq, w, ang, f1, f2] of layers) {
+              const along = Math.cos(ang) * u + Math.sin(ang) * v;
+              const across = Math.cos(ang) * v - Math.sin(ang) * u;
+              sea += w * Math.sin(freq * along * 2 + f1 + 1.4 * Math.sin(freq * across * 1.3 + f2));
+            }
+            const tint = mixRGB(COL.MOON_PALE, COL.MOON_SEA, 0.80 * smoothstep(-0.10, 0.75, sea));
+            const lit = MOON_LIGHT * 1.95 * (0.72 + 0.28 * depth) * (1.0 - 0.22 * (x + y));
+            const rim = 0.28 * Math.exp(-Math.pow((1 - r) / 0.035, 2)) * smoothstep(-0.4, 0.9, -(x + y));
+            const cover = clamp((1.0 - r) * (half - 4) + 0.5, 0, 1);
+
+            data[idx] = clamp(tint[0] * lit + COL.MOON_PALE[0] * rim, 0, 255);
+            data[idx + 1] = clamp(tint[1] * lit + COL.MOON_PALE[1] * rim, 0, 255);
+            data[idx + 2] = clamp(tint[2] * lit + COL.MOON_PALE[2] * rim, 0, 255);
+            data[idx + 3] = Math.round(cover * 255);
+          }
+        }
+        mctx.putImageData(img, 0, 0);
+      })();
+
+      // Polvo luminoso flotante
+      const dust = Array.from({ length: DUST_COUNT }, () => {
+        const near = rng() < 0.55;
+        const g1 = (rng() + rng() + rng() - 1.5) * 1.1;
+        const g2 = (rng() + rng() + rng() - 1.5) * 1.1;
+        const x = near ? 215 + g1 * 105 : rng() * FRAME_WIDTH;
+        const y = near ? 400 + g2 * 150 : rng() * FRAME_HEIGHT;
+        return {
+          x, y,
+          dx: (rng() - 0.5) * 14,
+          dy: -(8 + rng() * 26),
+          life: 1 + Math.floor(rng() * 2),
+          phase: rng(),
+          rate: 1 + Math.floor(rng() * 3),
+          size: 0.45 + 1.45 * Math.pow(rng(), 3.2),
+          light: 0.45 + rng() * 0.55,
+          color: COL.DUST_COLORS[Math.floor(rng() * COL.DUST_COLORS.length)]
+        };
+      });
+
+      // Tormenta de pétalos
+      const storm = Array.from({ length: STORM_PETALS }, () => {
+        const depth = Math.pow(rng(), 2.2);
+        return {
+          start: STORM_START[0] + rng() * (STORM_START[1] - STORM_START[0]),
+          life: STORM_SECONDS[0] + rng() * (STORM_SECONDS[1] - STORM_SECONDS[0]),
+          top: 30 + rng() * 560,
+          drop: 20 + rng() * 150,
+          curl: 8 + rng() * 26,
+          size: 8.5 + 18 * depth,
+          light: 0.50 + 0.45 * depth,
+          front: depth > 0.30,
+          w0: rng() * TAU,
+          w1: rng() * TAU,
+          spins: 1 + Math.floor(rng() * 3)
+        };
+      });
+
+      // Destellos en forma de estrella
+      const frontFlowerIdx = FLOWERS.map((s, i) => (s[6] >= 0 ? i : -1)).filter((i) => i >= 0);
+      const totalSparkles = SPARKLES + AIR_SPARKLES;
+      const sparkles = Array.from({ length: totalSparkles }, (_, i) => {
+        const fi = frontFlowerIdx[i % frontFlowerIdx.length];
+        const ang = rng() * TAU;
+        const dist = i < SPARKLES ? (0.45 + rng() * 0.60) : (1.3 + rng() * 2.1);
+        const rad = FLOWER_RADIUS * FLOWERS[fi][2];
+        return {
+          fi,
+          ox: Math.cos(ang) * dist * rad,
+          oy: Math.sin(ang) * dist * rad,
+          phase: rng(),
+          rate: 3 + Math.floor(rng() * 4),
+          reach: 6 + 11 * Math.pow(rng(), 1.8),
+          start: SPARKLE_TIMES[0] + rng() * (SPARKLE_TIMES[1] - SPARKLE_TIMES[0])
+        };
+      });
+
+      // =========================================================================
+      // 4. CANVAS DE ALTA DENSIDAD + ESCALADO devicePixelRatio + TEXTURA FINA
+      // =========================================================================
+      const asciiCanvas = document.getElementById("ascii-canvas");
+      const actx = asciiCanvas.getContext("2d", { alpha: false });
+
+      // Escena en alta resolución para un render ultra nítido
+      const sceneCanvas = document.createElement("canvas");
+      const sctx = sceneCanvas.getContext("2d");
+      const bloomCanvas = document.createElement("canvas");
+      const bctx = bloomCanvas.getContext("2d");
+
+      // Máscara de textura tipográfica/scanline pre-generada
+      const weaveCanvas = document.createElement("canvas");
+      const wctx = weaveCanvas.getContext("2d");
+
+      let dpr = 1;
+      let cssW = 413, cssH = 734;
+      let canvasW = 413, canvasH = 734;
+      let cols = 148, rows = 263;
+
+      function buildTypographyWeave() {
+        weaveCanvas.width = canvasW;
+        weaveCanvas.height = canvasH;
+        wctx.clearRect(0, 0, canvasW, canvasH);
+
+        const stepX = canvasW / cols;
+        const stepY = canvasH / rows;
+
+        // Sutiles líneas horizontales y micro-cortes tipográficos fieles a image_f2a003.png
+        wctx.fillStyle = "rgba(0, 0, 0, 0.24)";
+        for (let y = 0; y < canvasH; y += Math.max(2, stepY)) {
+          wctx.fillRect(0, Math.floor(y), canvasW, Math.max(0.8, stepY * 0.28));
+        }
+        wctx.fillStyle = "rgba(0, 0, 0, 0.11)";
+        for (let x = 0; x < canvasW; x += Math.max(2, stepX)) {
+          wctx.fillRect(Math.floor(x), 0, Math.max(0.6, stepX * 0.18), canvasH);
+        }
+      }
+
+      function resize() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const aspect = FRAME_WIDTH / FRAME_HEIGHT;
+
+        let targetH = Math.min(vh * 0.98, 1120);
+        let targetW = targetH * aspect;
+        if (targetW > vw * 0.98) {
+          targetW = vw * 0.98;
+          targetH = targetW / aspect;
+        }
+
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        cssW = Math.round(targetW);
+        cssH = Math.round(targetH);
+        canvasW = Math.round(cssW * dpr);
+        canvasH = Math.round(cssH * dpr);
+
+        asciiCanvas.width = canvasW;
+        asciiCanvas.height = canvasH;
+        asciiCanvas.style.width = `${cssW}px`;
+        asciiCanvas.style.height = `${cssH}px`;
+
+        // Cuadrícula de alta densidad (~136–168 columnas según ancho)
+        cols = Math.round(clamp(cssW * 0.34, 136, 168));
+        rows = Math.round(cols * (FRAME_HEIGHT / FRAME_WIDTH));
+
+        // Escena nítida 2x espacio virtual para evitar bordes pixelados
+        sceneCanvas.width = Math.round(FRAME_WIDTH * 2);
+        sceneCanvas.height = Math.round(FRAME_HEIGHT * 2);
+
+        // Buffer reducido para bloom multipaso suave
+        bloomCanvas.width = Math.round(FRAME_WIDTH * 0.5);
+        bloomCanvas.height = Math.round(FRAME_HEIGHT * 0.5);
+
+        buildTypographyWeave();
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      function drawBezierCurve(ctx, pts, tMax = 1, steps = 28) {
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const t = (i / steps) * tMax;
+          const p = bezier2(pts[0], pts[1], pts[2], t);
+          if (i === 0) ctx.moveTo(p[0], p[1]);
+          else ctx.lineTo(p[0], p[1]);
+        }
+      }
+
+      function drawCatmullCurve(ctx, pts, tMax = 1, steps = 32) {
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const t = (i / steps) * tMax;
+          const p = catmullRom(pts, t);
+          if (i === 0) ctx.moveTo(p[0], p[1]);
+          else ctx.lineTo(p[0], p[1]);
+        }
+      }
+
+      // =========================================================================
+      // 5. RENDERIZADO DE LA ESCENA EN ALTA DEFINICIÓN (413 x 734)
+      // =========================================================================
+      function drawMoonAndHalo(ctx, glow, breath) {
+        if (glow <= 0.005) return;
+        const mx = MOON_CENTER[0];
+        const my = MOON_CENTER[1] + MOON_RISE * (1 - glow);
+
+        const haloR = MOON_RADIUS * 2.25;
+        const grad = ctx.createRadialGradient(mx, my, MOON_RADIUS * 0.72, mx, my, haloR);
+        grad.addColorStop(0, rgba(COL.HALO_COLOR, MOON_HALO * 2.1 * glow * breath));
+        grad.addColorStop(0.55, rgba(COL.HALO_COLOR, MOON_HALO * 0.65 * glow * breath));
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(mx, my, haloR, 0, TAU);
+        ctx.fill();
+
+        ctx.save();
+        ctx.globalAlpha = glow;
+        ctx.drawImage(moonCanvas, mx - MOON_RADIUS, my - MOON_RADIUS, MOON_RADIUS * 2, MOON_RADIUS * 2);
+        ctx.restore();
+      }
+
+      function drawWrap(ctx, spec, lean, wrapProg) {
+        if (wrapProg <= 0.01) return;
+        const steps = 40;
+        const buildPath = () => {
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const a = i / steps;
+            const p0 = mixRGB(spec.neck[0], spec.neck[1], a);
+            const p1 = mixRGB(spec.ctrl[0], spec.ctrl[1], a);
+            const p2 = catmullRom(spec.rim, a);
+            p2[1] += 2.2 * Math.sin(TAU * 2.6 * a + 0.7) * Math.sin(Math.PI * a);
+            const pt = bezier2(p0, p1, p2, wrapProg);
+            const x = pt[0] + lean(pt[1]);
+            if (i === 0) ctx.moveTo(x, pt[1]);
+            else ctx.lineTo(x, pt[1]);
+          }
+          for (let i = steps; i >= 0; i--) {
+            const a = i / steps;
+            const nk = mixRGB(spec.neck[0], spec.neck[1], a);
+            ctx.lineTo(nk[0] + lean(nk[1]), nk[1]);
+          }
+          ctx.closePath();
+        };
+
+        const nx = (spec.neck[0][0] + spec.neck[1][0]) * 0.5 + lean(spec.neck[0][1]);
+        const ny = spec.neck[0][1];
+        const rx = spec.rim[Math.floor(spec.rim.length / 2)][0];
+        const ry = spec.rim[Math.floor(spec.rim.length / 2)][1];
+        const g = ctx.createLinearGradient(nx, ny, rx, ry);
+        g.addColorStop(0, rgba(COL.WRAP_SHADE, Math.min(0.62, spec.body * 1.9)));
+        g.addColorStop(0.55, rgba(COL.WRAP_PALE, Math.min(0.42, spec.body * 1.5)));
+        g.addColorStop(1, rgba(COL.WRAP_SHINE, Math.min(0.55, spec.body * 1.9)));
+
+        buildPath();
+        ctx.fillStyle = g;
+        ctx.fill();
+
+        // Borde brillante nítido
+        ctx.strokeStyle = rgba(COL.WRAP_SHINE, 0.55 * wrapProg);
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+
+        // Trazos de pliegues marcados (WRAP_CREASES + pliegues radiales \\|/)
+        ctx.save();
+        buildPath();
+        ctx.clip();
+
+        ctx.strokeStyle = rgba(COL.WRAP_SHINE, 0.24 * wrapProg);
+        ctx.lineWidth = 0.7;
+        for (let i = 1; i < 20; i++) {
+          const a = i / 20;
+          const p0 = mixRGB(spec.neck[0], spec.neck[1], a);
+          const p1 = mixRGB(spec.ctrl[0], spec.ctrl[1], a);
+          const p2 = catmullRom(spec.rim, a);
+          const pe = bezier2(p0, p1, p2, wrapProg);
+          ctx.beginPath();
+          ctx.moveTo(p0[0] + lean(p0[1]), p0[1]);
+          ctx.lineTo(pe[0] + lean(pe[1]), pe[1]);
+          ctx.stroke();
+        }
+
+        // Pliegues principales más brillantes
+        ctx.strokeStyle = rgba(COL.WRAP_SHINE, 0.42 * wrapProg);
+        ctx.lineWidth = 1.1;
+        for (const [low, rise, left, right] of WRAP_CREASES) {
+          const a1 = left;
+          const a2 = right;
+          const p1 = bezier2(mixRGB(spec.neck[0], spec.neck[1], a1), mixRGB(spec.ctrl[0], spec.ctrl[1], a1), catmullRom(spec.rim, a1), clamp(low + rise * (a1 - 0.5), 0.1, 1) * wrapProg);
+          const p2 = bezier2(mixRGB(spec.neck[0], spec.neck[1], a2), mixRGB(spec.ctrl[0], spec.ctrl[1], a2), catmullRom(spec.rim, a2), clamp(low + rise * (a2 - 0.5), 0.1, 1) * wrapProg);
+          ctx.beginPath();
+          ctx.moveTo(p1[0] + lean(p1[1]), p1[1]);
+          ctx.lineTo(p2[0] + lean(p2[1]), p2[1]);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawLowerStems(ctx, lean, lowerProg) {
+        if (lowerProg <= 0.01) return;
+        ctx.lineCap = "round";
+        for (let i = 0; i < LOWER_STEMS.length; i++) {
+          const [p0, p1, p2, w] = LOWER_STEMS[i];
+          const g = ctx.createLinearGradient(p0[0], p0[1], p2[0], p2[1]);
+          g.addColorStop(0, rgba(COL.BRANCH_DARK, 0.95));
+          g.addColorStop(1, rgba(COL.BRANCH_LIGHT, 0.92));
+
+          const pts = [
+            [p0[0] + lean(p0[1]), p0[1]],
+            [p1[0] + lean(p1[1]), p1[1]],
+            [p2[0] + lean(p2[1]), p2[1]]
+          ];
+          drawBezierCurve(ctx, pts, lowerProg, 24);
+          ctx.strokeStyle = g;
+          ctx.lineWidth = w * 1.15;
+          ctx.stroke();
+        }
+      }
+
+      function drawBranches(ctx, lean, branchProg) {
+        if (branchProg <= 0.01) return;
+        ctx.lineCap = "round";
+        for (let i = 0; i < FLOWERS.length; i++) {
+          const [fx, fy] = FLOWERS[i];
+          const start = [KNOT[0] - 6 + 12 * ((i * 0.618) % 1), KNOT[1]];
+          const ctrl = [236 + 0.22 * (fx - 205) + 7 * Math.sin(i * 2.4), 428 + 0.12 * (fy - 335)];
+          const pts = [
+            [start[0] + lean(start[1]), start[1]],
+            [ctrl[0] + lean(ctrl[1]), ctrl[1]],
+            [fx + lean(fy), fy]
+          ];
+          drawBezierCurve(ctx, pts, branchProg, 20);
+          ctx.strokeStyle = rgba(COL.BRANCH_LIGHT, 0.72);
+          ctx.lineWidth = 1.45;
+          ctx.stroke();
+        }
+      }
+
+      function drawLeaves(ctx, lean, leafProg, phase, gust) {
+        if (leafProg <= 0.01) return;
+        for (let i = 0; i < LEAVES.length; i++) {
+          const [p0, p1, p2, w] = LEAVES[i];
+          const turned = 0.06 * Math.sin(phase + 1.7 * i) + 0.10 * gust * Math.sin(7 * phase + 1.7 * i);
+          const ox = p0[0] + lean(p0[1]);
+          const oy = p0[1];
+          const dx = p2[0] - p0[0];
+          const dy = p2[1] - p0[1];
+          const len = Math.hypot(dx, dy) * leafProg;
+          const ang = Math.atan2(dy, dx) + turned;
+          const sun = sunLevel(p2[0], p2[1]);
+          const leafCol = mixRGB(COL.LEAF_DARK, COL.LEAF_LIGHT, clamp(0.35 + 0.55 * sun, 0, 1));
+
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(len * 0.45, -w * 1.25, len, 0);
+          ctx.quadraticCurveTo(len * 0.45, w * 1.25, 0, 0);
+          ctx.closePath();
+
+          const g = ctx.createLinearGradient(0, -w, len, w);
+          g.addColorStop(0, rgba(COL.LEAF_DARK, 0.95));
+          g.addColorStop(0.65, rgba(leafCol, 0.95));
+          g.addColorStop(1, rgba(COL.RIM_WARM, 0.72));
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          ctx.strokeStyle = rgba(COL.RIM_WARM, 0.35);
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(len * 0.92, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function drawFlower(ctx, spec, meta, x, y, angle, bloom, fade) {
+        const [, , size, , , , layer] = spec;
+        const r = FLOWER_RADIUS * size * (0.24 + 0.76 * bloom);
+        const dim = layer < 0 ? BACK_DIM * 1.15 : 1.0;
+        const sun = sunLevel(spec[0], spec[1]) * dim;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle + meta.spin);
+        ctx.globalAlpha = fade;
+
+        // Sombra suave entre capas para dar profundidad 3D
+        ctx.shadowColor = "rgba(0,0,0,0.45)";
+        ctx.shadowBlur = 4;
+
+        for (let p = 0; p < 5; p++) {
+          const pAng = (TAU * p) / 5 + meta.petalOffsets[p];
+          const pr = r * meta.petalScales[p];
+
+          ctx.save();
+          ctx.rotate(pAng);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(pr * 0.25, -pr * 0.46, pr * 0.86, -pr * 0.44, pr * 0.98, -pr * 0.08);
+          ctx.lineTo(pr * (0.98 - NOTCH_DEPTH), 0); // muesca NOTCH_DEPTH exacta
+          ctx.lineTo(pr * 0.98, pr * 0.08);
+          ctx.bezierCurveTo(pr * 0.86, pr * 0.44, pr * 0.25, pr * 0.46, 0, 0);
+          ctx.closePath();
+
+          const deep = mixRGB(COL.PETAL_SHADE, COL.PETAL_DEEP, sun);
+          const body = mixRGB(COL.PETAL_SHADE, COL.PETAL_BODY, 0.35 + 0.65 * sun);
+          const pale = mixRGB(COL.PETAL_BODY, COL.PETAL_PALE, 0.4 + 0.6 * sun);
+
+          const g = ctx.createLinearGradient(0, 0, pr, 0);
+          g.addColorStop(0.0, rgba(deep, 1));
+          g.addColorStop(0.30, rgba(body, 1));
+          g.addColorStop(0.82, rgba(pale, 1));
+          g.addColorStop(1.0, rgba(COL.RIM_PALE, 0.96));
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          // Venas delicadas del pétalo (VEIN_DEPTH)
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = rgba(COL.PETAL_VEIN, VEIN_DEPTH * 0.6);
+          ctx.lineWidth = 0.55;
+          for (const va of [-0.14, 0, 0.14]) {
+            ctx.beginPath();
+            ctx.moveTo(pr * 0.10, 0);
+            ctx.quadraticCurveTo(pr * 0.42, pr * va * 0.6, pr * 0.72, pr * va);
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
+
+        // Centro y 20 estambres exactos
+        if (bloom > 0.25) {
+          ctx.shadowBlur = 0;
+          const cr = r * 0.24 * bloom;
+          const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, cr * 1.3);
+          cg.addColorStop(0, rgba(COL.CENTER_DARK, 1));
+          cg.addColorStop(0.65, rgba(COL.CENTER_LIGHT, 0.95));
+          cg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(0, 0, cr * 1.3, 0, TAU);
+          ctx.fill();
+
+          for (const st of meta.stamens) {
+            const sr = r * st.reach * bloom;
+            const ex = Math.cos(st.angle) * sr;
+            const ey = Math.sin(st.angle) * sr;
+            ctx.strokeStyle = rgba(COL.CENTER_LIGHT, 0.75);
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+
+            ctx.fillStyle = rgba(COL.ANTHER_LIGHT, 0.95);
+            ctx.beginPath();
+            ctx.arc(ex, ey, Math.max(0.75, r * 0.036), 0, TAU);
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawBowAndTails(ctx, lean, phase, gust, bowProg, tailProg) {
+        const kx = KNOT[0] + lean(KNOT[1]);
+        const ky = KNOT[1];
+
+        // 3 cintas colgantes con punta bifurcada en V
+        if (tailProg > 0.01) {
+          for (const tail of BOW_TAILS) {
+            ctx.save();
+            ctx.translate(kx, ky);
+            const steps = 28;
+            const leftEdge = [];
+            const rightEdge = [];
+
+            for (let i = 0; i <= steps; i++) {
+              const s = (i / steps) * tailProg;
+              const p = catmullRom(tail.pts, s);
+              const reach = Math.max(0, p[1]) / 100.0;
+              const swing = RIBBON_SWAY * Math.sin(phase - 2.4 * reach + tail.offset);
+              const wave = Math.pow(reach, 1.4) * (swing + gust * (15 + 4 * Math.sin(8 * phase - 3.5 * reach + tail.offset)));
+              const twist = Math.cos(TAU * 1.15 * s + 0.6);
+              const w = tail.width * (0.72 + 0.28 * twist);
+              leftEdge.push([p[0] + wave - w, p[1]]);
+              rightEdge.push([p[0] + wave + w, p[1]]);
+            }
+
+            const lastL = leftEdge[leftEdge.length - 1];
+            const lastR = rightEdge[rightEdge.length - 1];
+            const midX = (lastL[0] + lastR[0]) * 0.5;
+            const midY = (lastL[1] + lastR[1]) * 0.5 - tail.width * 1.4;
+
+            ctx.beginPath();
+            ctx.moveTo(leftEdge[0][0], leftEdge[0][1]);
+            for (let i = 1; i < leftEdge.length; i++) ctx.lineTo(leftEdge[i][0], leftEdge[i][1]);
+            ctx.lineTo(midX, midY); // punta bifurcada en V
+            for (let i = rightEdge.length - 1; i >= 0; i--) ctx.lineTo(rightEdge[i][0], rightEdge[i][1]);
+            ctx.closePath();
+
+            const g = ctx.createLinearGradient(0, 0, 0, 100);
+            g.addColorStop(0, rgba(COL.RIBBON_DARK, 1));
+            g.addColorStop(0.45, rgba(COL.RIBBON_BODY, 1));
+            g.addColorStop(0.75, rgba(COL.RIBBON_LIGHT, 1));
+            g.addColorStop(1, rgba(COL.RIBBON_SHINE, 0.95));
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            ctx.strokeStyle = rgba(COL.RIBBON_SHINE, 0.48);
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Lazo principal y nudo central
+        if (bowProg > 0.01) {
+          const rot = 0.02 * Math.sin(phase + 0.6);
+          ctx.save();
+          ctx.translate(kx, ky);
+          ctx.rotate(rot);
+          ctx.scale(bowProg, bowProg);
+
+          for (const loop of BOW_LOOPS) {
+            drawCatmullCurve(ctx, loop.pts, 1, 28);
+            ctx.closePath();
+            const g = ctx.createLinearGradient(-45, -15, 45, 25);
+            g.addColorStop(0, rgba(COL.RIBBON_DARK, 1));
+            g.addColorStop(0.35, rgba(COL.RIBBON_BODY, 1));
+            g.addColorStop(0.7, rgba(COL.RIBBON_LIGHT, 1));
+            g.addColorStop(1, rgba(COL.RIBBON_SHINE, 0.98));
+            ctx.fillStyle = g;
+            ctx.fill();
+
+            ctx.strokeStyle = rgba(COL.RIBBON_SHINE, 0.58);
+            ctx.lineWidth = 1.05;
+            ctx.stroke();
+          }
+
+          // Nudo central
+          const ng = ctx.createRadialGradient(-2, -2, 1, 0, 1, 9);
+          ng.addColorStop(0, rgba(COL.RIBBON_SHINE, 1));
+          ng.addColorStop(0.55, rgba(COL.RIBBON_LIGHT, 1));
+          ng.addColorStop(1, rgba(COL.RIBBON_DARK, 1));
+          ctx.fillStyle = ng;
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 7.2, 9.2, 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function drawDust(ctx, turn) {
+        for (const d of dust) {
+          const age = (turn * d.life + d.phase) % 1.0;
+          const twinkle = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(TAU * (d.rate * turn + d.phase)), 2);
+          const alpha = Math.pow(Math.sin(Math.PI * age), 1.5) * twinkle * d.light;
+          if (alpha < 0.03) continue;
+          const x = d.x + d.dx * (age - 0.5);
+          const y = d.y + d.dy * (age - 0.5);
+          const rad = d.size * 2.1;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+          g.addColorStop(0, rgba(d.color, alpha));
+          g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, rad, 0, TAU);
+          ctx.fill();
+        }
+      }
+
+      function drawFallingPetal(ctx, x, y, size, ang, light, alpha) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.globalAlpha = alpha;
+        const c = mixRGB(COL.PETAL_BODY, COL.PETAL_PALE, clamp(light, 0, 1));
+        const g = ctx.createLinearGradient(-size * 0.5, 0, size * 0.5, 0);
+        g.addColorStop(0, rgba(COL.PETAL_DEEP, 0.95));
+        g.addColorStop(0.5, rgba(c, 1));
+        g.addColorStop(1, rgba(COL.RIM_PALE, 0.95));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.45, 0);
+        ctx.bezierCurveTo(-size * 0.2, -size * 0.34, size * 0.35, -size * 0.32, size * 0.5, -size * 0.06);
+        ctx.lineTo(size * 0.4, 0);
+        ctx.lineTo(size * 0.5, size * 0.06);
+        ctx.bezierCurveTo(size * 0.35, size * 0.32, -size * 0.2, size * 0.34, -size * 0.45, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawPathPetals(ctx, turn, behind, arrived) {
+        if (arrived <= 0.01) return;
+        let count = 0;
+        for (const path of PETAL_PATHS) {
+          for (let part = 0; part < path.loops; part++) {
+            count++;
+            if (count > PETAL_COUNT) return;
+            const age = (path.start + (turn + part) / path.loops) % 1.0;
+            if ((age < path.hidden) !== behind) continue;
+            const p = catmullRom(path.pts, age);
+            const x = p[0] + 5 * Math.sin(TAU * 2 * age);
+            const y = p[1] + 3 * Math.sin(TAU * 3 * age);
+            const fade = arrived * smoothstep(0.0, 0.06, age) * smoothstep(1.0, 0.94, age);
+            drawFallingPetal(ctx, x, y, path.size * (0.82 + 0.42 * age), TAU * path.spins[0] * age, path.light, fade);
+          }
+        }
+      }
+
+      function drawStorm(ctx, turn, front, seconds) {
+        if (seconds < INTRO_SECONDS + STORM_START[0] * LOOP_SECONDS) return;
+        const half = FRAME_WIDTH / 2 + 45;
+        for (const p of storm) {
+          if (p.front !== front) continue;
+          const age = ((((turn - p.start) % 1.0) + 1.0) % 1.0) * LOOP_SECONDS / p.life;
+          if (age >= 1.0) continue;
+          const x = FRAME_WIDTH / 2 - half + 2 * half * age;
+          const y = p.top + p.drop * Math.pow(age, 1.5) + p.curl * Math.sin(TAU * 1.2 * age + p.w0);
+          drawFallingPetal(ctx, x, y, p.size, TAU * p.spins * age + p.w1, p.light, 0.92);
+        }
+      }
+
+      function drawSparkles(ctx, seconds, turn, places) {
+        for (const s of sparkles) {
+          const pulse = Math.pow(0.5 + 0.5 * Math.cos(TAU * (s.rate * turn + s.phase)), 7.0);
+          const fade = smoothstep(s.start, s.start + 0.3, seconds);
+          const light = pulse * fade;
+          if (light < 0.05) continue;
+          const base = places[s.fi];
+          const x = base[0] + s.ox;
+          const y = base[1] + s.oy;
+          const arm = s.reach * (0.45 + 0.55 * light);
+
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const g = ctx.createRadialGradient(x, y, 0, x, y, arm * 0.45);
+          g.addColorStop(0, rgba(COL.SPARKLE_COLOR, Math.min(1, light * 1.5)));
+          g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, arm * 0.45, 0, TAU);
+          ctx.fill();
+
+          ctx.strokeStyle = rgba(COL.SPARKLE_COLOR, Math.min(1, light * 1.7));
+          ctx.lineWidth = Math.max(0.75, 1.4 * light);
+          ctx.beginPath();
+          ctx.moveTo(x - arm, y);
+          ctx.lineTo(x + arm, y);
+          ctx.moveTo(x, y - arm);
+          ctx.lineTo(x, y + arm);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // =========================================================================
+      // 6. COMPOSICIÓN FINAL: ESCENA NÍTIDA + BLOOM MULTIPASO + TEXTURA ASCII + HUD
+      // =========================================================================
+      function renderFrame(seconds) {
+        const turn = (((seconds - INTRO_SECONDS) / LOOP_SECONDS) % 1.0 + 1.0) % 1.0;
+        const phase = TAU * turn;
+        const rise = smoothstep(GUST_TIMES[0], GUST_TIMES[1], turn);
+        const fall = smoothstep(GUST_TIMES[2], GUST_TIMES[3], turn);
+        const gust = seconds >= INTRO_SECONDS ? rise * (1 - fall) : 0.0;
+        const flutter = gust * GUST_FLUTTER * Math.sin(9 * phase);
+        const wind = SWAY * (Math.sin(phase) + 0.30 * Math.sin(2 * phase + 0.8)) + GUST_LEAN * (gust + flutter);
+        const glow = smoothstep(MOON_TIMES[0], MOON_TIMES[1], seconds);
+        const breath = 1 + 0.5 * LIGHT_BREATH * Math.sin(phase);
+
+        const lean = (y) => {
+          const h = (KNOT[1] - y) / 290.0;
+          return wind * Math.sign(h) * Math.pow(Math.abs(h), 1.6);
+        };
+
+        // 1) Dibujar la escena completa en alta definición (2x)
+        const sw = sceneCanvas.width;
+        const sh = sceneCanvas.height;
+        sctx.save();
+        sctx.fillStyle = "#000000";
+        sctx.fillRect(0, 0, sw, sh);
+        sctx.scale(sw / FRAME_WIDTH, sh / FRAME_HEIGHT);
+
+        drawMoonAndHalo(sctx, glow, breath);
+        drawDust(sctx, turn);
+        const arrived = smoothstep(PETAL_TIMES[0], PETAL_TIMES[1], seconds);
+        drawPathPetals(sctx, turn, true, arrived);
+        drawStorm(sctx, turn, false, seconds);
+
+        const wrapProg = progress(WRAP_TIMES, seconds);
+        const lowerProg = progress(LOWER_STEM_TIMES, seconds);
+        const branchProg = progress(BRANCH_TIMES, seconds);
+        const leafProg = progress(LEAF_TIMES, seconds);
+
+        drawWrap(sctx, WRAP_BACK, lean, wrapProg);
+        drawLowerStems(sctx, lean, lowerProg);
+        drawBranches(sctx, lean, branchProg);
+        drawLeaves(sctx, lean, leafProg, phase, gust);
+
+        const places = new Array(FLOWERS.length);
+        const drawLayer = (layer) => {
+          for (let i = 0; i < FLOWERS.length; i++) {
+            const spec = FLOWERS[i];
+            if (spec[6] !== layer) continue;
+            const own = phase - 0.012 * spec[0] + 0.9 * Math.sin(2.3 * i);
+            const shake = gust * Math.sin(8 * phase + 2.3 * i);
+            const x = spec[0] + lean(spec[1]) + FLOWER_BOB * (Math.sin(own) + 0.8 * shake);
+            const y = spec[1] + 0.7 * FLOWER_BOB * Math.sin(own + 1.4);
+            places[i] = [x, y];
+            const opened = clamp((seconds - bloomStart[i]) / BLOOM_TIMES[2], 0, 1);
+            if (opened <= 0.01) continue;
+            const angle = (FLOWER_TURN * Math.PI / 180) * (Math.sin(own + 0.5) + 0.9 * shake);
+            const bloom = 1 - Math.pow(1 - opened, 2.2);
+            const fade = smoothstep(0, 0.18, opened);
+            drawFlower(sctx, spec, flowerMeta[i], x, y, angle, bloom, fade);
+          }
+        };
+
+        drawLayer(-1);
+        drawLayer(0);
+        drawWrap(sctx, WRAP_FRONT, lean, wrapProg);
+        drawLayer(1);
+        drawWrap(sctx, WRAP_SKIRT, lean, wrapProg);
+
+        drawBowAndTails(sctx, lean, phase, gust, progress(BOW_TIMES, seconds), progress(TAIL_TIMES, seconds));
+        drawSparkles(sctx, seconds, turn, places);
+        drawPathPetals(sctx, turn, false, arrived);
+        drawStorm(sctx, turn, true, seconds);
+        sctx.restore();
+
+        // 2) Generar resplandor multipaso (bloom) suave
+        bctx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
+        bctx.drawImage(sceneCanvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
+
+        // 3) Componer en el canvas principal con textura tipográfica fina sin pixelado
+        actx.fillStyle = "#000000";
+        actx.fillRect(0, 0, canvasW, canvasH);
+
+        // Capa base de bloom suave
+        actx.save();
+        actx.filter = `blur(${Math.max(4, Math.round(6 * dpr))}px)`;
+        actx.globalAlpha = 0.52 * breath;
+        actx.drawImage(bloomCanvas, 0, 0, canvasW, canvasH);
+        actx.restore();
+
+        // Capa nítida principal con contraste fiel
+        actx.save();
+        actx.globalAlpha = 1.0;
+        actx.filter = `brightness(${(BRIGHTNESS * 0.78).toFixed(2)}) contrast(1.06)`;
+        actx.drawImage(sceneCanvas, 0, 0, canvasW, canvasH);
+        actx.restore();
+
+        // Textura tipográfica/scanline fina idéntica a la densidad de moonlit_sakura.py
+        actx.drawImage(weaveCanvas, 0, 0);
+
+        // 3.5) Frase romántica en la parte superior, justo sobre el ramito y la luna
+        const phraseReveal = smoothstep(0.6, 2.2, seconds);
+        if (phraseReveal > 0.01) {
+          const phraseText = "Me haces feliz todos los días, amor";
+          const fontSize = Math.max(12, Math.round(canvasW * 0.036));
+          const phraseY = Math.round(canvasH * 0.085);
+          const phraseGlow = (0.75 + 0.25 * Math.sin(phase)) * phraseReveal;
+
+          actx.save();
+          actx.globalAlpha = phraseReveal;
+          actx.textAlign = "center";
+          actx.textBaseline = "middle";
+          actx.font = `bold ${fontSize}px Consolas, "JetBrains Mono", "Courier New", "DejaVu Sans Mono", Menlo, monospace`;
+
+          // Resplandor suave rosa/crema acorde al bloom de la escena
+          actx.shadowColor = rgba(COL.HALO_COLOR, 0.9 * phraseGlow);
+          actx.shadowBlur = Math.max(8, Math.round(canvasW * 0.028));
+          actx.fillStyle = rgba(COL.PETAL_PALE, 0.92);
+          actx.fillText(phraseText, canvasW * 0.5, phraseY);
+
+          // Segunda pasada brillante más nítida acorde a RIM_PALE
+          actx.shadowColor = rgba(COL.RIM_PALE, 0.65 * phraseGlow);
+          actx.shadowBlur = Math.max(3, Math.round(canvasW * 0.01));
+          actx.fillStyle = rgba(COL.RIM_PALE, 0.98);
+          actx.fillText(phraseText, canvasW * 0.5, phraseY);
+          actx.restore();
+        }
+
+        // 4) HUD discreto en la esquina inferior izquierda (ocultable con H)
+        if (!document.body.classList.contains("ui-hidden")) {
+          let bloomSum = 0;
+          for (let i = 0; i < bloomStart.length; i++) {
+            bloomSum += clamp((seconds - bloomStart[i]) / BLOOM_TIMES[2], 0, 1);
+          }
+          const bloomShare = bloomSum / bloomStart.length;
+          const approxLetters = Math.round(cols * rows * (0.06 + 0.24 * bloomShare));
+
+          const hudSize = Math.max(11, Math.round(canvasW * 0.024));
+          const margin = Math.max(14, Math.round(canvasW * 0.048));
+          const lineH = Math.round(hudSize * 1.35);
+          const top = canvasH - margin - lineH * 3;
+
+          actx.textAlign = "left";
+          actx.textBaseline = "top";
+          actx.font = `${hudSize}px Consolas, "JetBrains Mono", "Courier New", Menlo, monospace`;
+
+          actx.fillStyle = rgba(COL.HUD_COLOR, 1);
+          actx.fillText(USERNAME, margin, top);
+
+          actx.fillStyle = rgba(COL.HUD_DIM, 1);
+          const bloomPct = `${Math.round(bloomShare * 100)}`.padStart(3, " ") + "%";
+          const windPct = `${Math.round(gust * 100)}`.padStart(3, " ") + "%";
+          actx.fillText(`bloom ${bloomPct}   wind ${windPct}`, margin, top + lineH);
+          actx.fillText(`letters ${approxLetters.toLocaleString("en-US")}`, margin, top + lineH * 2);
+        }
+      }
+
+      // =========================================================================
+      // 7. BUCLE DE ANIMACIÓN Y CONTROLES EN ESPAÑOL
+      // =========================================================================
+      let paused = false;
+      let simTime = 0;
+      let lastTs = 0;
+      let lastTap = 0;
+
+      const btnPlay = document.getElementById("btn-play");
+      const btnRestart = document.getElementById("btn-restart");
+      const btnHide = document.getElementById("btn-hide");
+
+      function togglePause() {
+        paused = !paused;
+        btnPlay.textContent = paused ? "Reanudar" : "Pausar";
+      }
+
+      function restartIntro() {
+        simTime = 0;
+        if (paused) {
+          paused = false;
+          btnPlay.textContent = "Pausar";
+        }
+        renderFrame(0);
+      }
+
+      function toggleUI() {
+        document.body.classList.toggle("ui-hidden");
+      }
+
+      btnPlay.addEventListener("click", (e) => {
+        e.stopPropagation();
+        togglePause();
+      });
+      btnRestart.addEventListener("click", (e) => {
+        e.stopPropagation();
+        restartIntro();
+      });
+      btnHide.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleUI();
+      });
+
+      asciiCanvas.addEventListener("click", () => {
+        const now = performance.now();
+        if (now - lastTap < 320 && document.body.classList.contains("ui-hidden")) {
+          toggleUI();
+        } else {
+          togglePause();
+        }
+        lastTap = now;
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          togglePause();
+        } else if (e.key === "r" || e.key === "R") {
+          restartIntro();
+        } else if (e.key === "h" || e.key === "H") {
+          toggleUI();
+        }
+      });
+
+      function tick(ts) {
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        if (!paused) {
+          simTime += dt;
+        }
+        renderFrame(simTime);
+        requestAnimationFrame(tick);
+      }
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
